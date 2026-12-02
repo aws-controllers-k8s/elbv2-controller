@@ -19,6 +19,7 @@ import (
 	"strconv"
 
 	svcapitypes "github.com/aws-controllers-k8s/elbv2-controller/apis/v1alpha1"
+	"github.com/aws-controllers-k8s/elbv2-controller/pkg/actions"
 	ackcompare "github.com/aws-controllers-k8s/runtime/pkg/compare"
 	ackrtlog "github.com/aws-controllers-k8s/runtime/pkg/runtime/log"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -92,6 +93,23 @@ func customPreCompare(
 ) {
 	customCompareConditions(delta, a, b)
 	customCompareTransforms(delta, a, b)
+	customCompareActions(delta, a, b)
+}
+
+// customCompareActions compares Actions in the form DescribeRules returns them.
+func customCompareActions(
+	delta *ackcompare.Delta,
+	a *resource,
+	b *resource,
+) {
+	if a == nil || b == nil {
+		return
+	}
+	desired := a.ko.Spec.Actions
+	observed := b.ko.Spec.Actions
+	if !equality.Semantic.DeepEqual(actions.Normalize(desired), actions.Normalize(observed)) {
+		delta.Add("Spec.Actions", desired, observed)
+	}
 }
 
 // customCompareTransforms compares Rule transforms by type, so the order in

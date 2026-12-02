@@ -16,6 +16,7 @@ package rule
 import (
 	"testing"
 
+	ackv1alpha1 "github.com/aws-controllers-k8s/runtime/apis/core/v1alpha1"
 	ackcompare "github.com/aws-controllers-k8s/runtime/pkg/compare"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	svcsdk "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
@@ -793,5 +794,199 @@ func TestCustomCompareConditionsRegexValues(t *testing.T) {
 		changed := ackcompare.NewDelta()
 		customCompareConditions(changed, cond(field, "^/old/.*$"), cond(field, "^/new/.*$"))
 		assert.True(t, changed.DifferentAt("Spec.Conditions"), field)
+	}
+}
+
+func tgRef(name string) *ackv1alpha1.AWSResourceReferenceWrapper {
+	return &ackv1alpha1.AWSResourceReferenceWrapper{
+		From: &ackv1alpha1.AWSResourceReference{Name: aws.String(name)},
+	}
+}
+
+func forwardAsReturned(order int64, arn string) *svcapitypes.Action {
+	return &svcapitypes.Action{
+		Type:           aws.String("forward"),
+		Order:          aws.Int64(order),
+		TargetGroupARN: aws.String(arn),
+		ForwardConfig: &svcapitypes.ForwardActionConfig{
+			TargetGroups: []*svcapitypes.TargetGroupTuple{
+				{TargetGroupARN: aws.String(arn), Weight: aws.Int64(1)},
+			},
+			TargetGroupStickinessConfig: &svcapitypes.TargetGroupStickinessConfig{Enabled: aws.Bool(false)},
+		},
+	}
+}
+
+func weightedAsReturned(weightA, weightB int64) *svcapitypes.Action {
+	return &svcapitypes.Action{
+		Type:  aws.String("forward"),
+		Order: aws.Int64(1),
+		ForwardConfig: &svcapitypes.ForwardActionConfig{
+			TargetGroups: []*svcapitypes.TargetGroupTuple{
+				{TargetGroupARN: aws.String("arn:tg/a"), Weight: aws.Int64(weightA)},
+				{TargetGroupARN: aws.String("arn:tg/b"), Weight: aws.Int64(weightB)},
+			},
+			TargetGroupStickinessConfig: &svcapitypes.TargetGroupStickinessConfig{Enabled: aws.Bool(false)},
+		},
+	}
+}
+
+func oidcConfig(secret *string, defaults bool) *svcapitypes.AuthenticateOIDCActionConfig {
+	cfg := &svcapitypes.AuthenticateOIDCActionConfig{
+		Issuer:                aws.String("https://idp.example.com"),
+		AuthorizationEndpoint: aws.String("https://idp.example.com/auth"),
+		TokenEndpoint:         aws.String("https://idp.example.com/token"),
+		UserInfoEndpoint:      aws.String("https://idp.example.com/userinfo"),
+		ClientID:              aws.String("client-id"),
+		ClientSecret:          secret,
+	}
+	if defaults {
+		cfg.OnUnauthenticatedRequest = aws.String("authenticate")
+		cfg.Scope = aws.String("openid")
+		cfg.SessionCookieName = aws.String("AWSELBAuthSessionCookie")
+		cfg.SessionTimeout = aws.Int64(604800)
+	}
+	return cfg
+}
+
+func TestNewResourceDelta_Actions(t *testing.T) {
+	tests := []struct {
+		name        string
+		desired     []*svcapitypes.Action
+		observed    []*svcapitypes.Action
+		expectDelta bool
+	}{
+		{
+			name: "forwardConfig with resolved ref, as in the e2e manifest",
+			desired: []*svcapitypes.Action{{
+				Type: aws.String("forward"),
+				ForwardConfig: &svcapitypes.ForwardActionConfig{
+					TargetGroups: []*svcapitypes.TargetGroupTuple{
+						{TargetGroupRef: tgRef("tg-a"), TargetGroupARN: aws.String("arn:tg/a"), Weight: aws.Int64(1)},
+					},
+				},
+			}},
+			observed:    []*svcapitypes.Action{forwardAsReturned(1, "arn:tg/a")},
+			expectDelta: false,
+		},
+		{
+			name: "action-level resolved ref",
+			desired: []*svcapitypes.Action{
+				{Type: aws.String("forward"), TargetGroupRef: tgRef("tg-a"), TargetGroupARN: aws.String("arn:tg/a")},
+			},
+			observed:    []*svcapitypes.Action{forwardAsReturned(1, "arn:tg/a")},
+			expectDelta: false,
+		},
+		{
+			name: "targetGroupARN only",
+			desired: []*svcapitypes.Action{
+				{Type: aws.String("forward"), TargetGroupARN: aws.String("arn:tg/a")},
+			},
+			observed:    []*svcapitypes.Action{forwardAsReturned(1, "arn:tg/a")},
+			expectDelta: false,
+		},
+		{
+			name: "resolved ref points at another target group",
+			desired: []*svcapitypes.Action{
+				{Type: aws.String("forward"), TargetGroupRef: tgRef("tg-b"), TargetGroupARN: aws.String("arn:tg/b")},
+			},
+			observed:    []*svcapitypes.Action{forwardAsReturned(1, "arn:tg/a")},
+			expectDelta: true,
+		},
+		{
+			name: "weighted target groups declared out of ARN order",
+			desired: []*svcapitypes.Action{{
+				Type: aws.String("forward"),
+				ForwardConfig: &svcapitypes.ForwardActionConfig{
+					TargetGroups: []*svcapitypes.TargetGroupTuple{
+						{TargetGroupARN: aws.String("arn:tg/b"), Weight: aws.Int64(1)},
+						{TargetGroupARN: aws.String("arn:tg/a"), Weight: aws.Int64(2)},
+					},
+				},
+			}},
+			observed:    []*svcapitypes.Action{weightedAsReturned(2, 1)},
+			expectDelta: false,
+		},
+		{
+			name: "weights changed on the load balancer",
+			desired: []*svcapitypes.Action{{
+				Type: aws.String("forward"),
+				ForwardConfig: &svcapitypes.ForwardActionConfig{
+					TargetGroups: []*svcapitypes.TargetGroupTuple{
+						{TargetGroupARN: aws.String("arn:tg/a"), Weight: aws.Int64(2)},
+						{TargetGroupARN: aws.String("arn:tg/b"), Weight: aws.Int64(1)},
+					},
+				},
+			}},
+			observed:    []*svcapitypes.Action{weightedAsReturned(1, 1)},
+			expectDelta: true,
+		},
+		{
+			name: "partial redirect, service fills keywords",
+			desired: []*svcapitypes.Action{{
+				Type: aws.String("redirect"),
+				RedirectConfig: &svcapitypes.RedirectActionConfig{
+					Protocol: aws.String("HTTPS"), StatusCode: aws.String("HTTP_301"),
+				},
+			}},
+			observed: []*svcapitypes.Action{{
+				Type:  aws.String("redirect"),
+				Order: aws.Int64(1),
+				RedirectConfig: &svcapitypes.RedirectActionConfig{
+					Protocol: aws.String("HTTPS"), Port: aws.String("#{port}"), Host: aws.String("#{host}"),
+					Path: aws.String("/#{path}"), Query: aws.String("#{query}"), StatusCode: aws.String("HTTP_301"),
+				},
+			}},
+			expectDelta: false,
+		},
+		{
+			name: "fixed response without contentType",
+			desired: []*svcapitypes.Action{{
+				Type:                aws.String("fixed-response"),
+				FixedResponseConfig: &svcapitypes.FixedResponseActionConfig{StatusCode: aws.String("404")},
+			}},
+			observed: []*svcapitypes.Action{{
+				Type:  aws.String("fixed-response"),
+				Order: aws.Int64(1),
+				FixedResponseConfig: &svcapitypes.FixedResponseActionConfig{
+					StatusCode: aws.String("404"), ContentType: aws.String("text/plain"),
+				},
+			}},
+			expectDelta: false,
+		},
+		{
+			name: "authenticate-oidc then forward without order, returned in another order",
+			desired: []*svcapitypes.Action{
+				{Type: aws.String("authenticate-oidc"), AuthenticateOIDCConfig: oidcConfig(aws.String("s3cret"), false)},
+				{Type: aws.String("forward"), TargetGroupARN: aws.String("arn:tg/a")},
+			},
+			observed: []*svcapitypes.Action{
+				forwardAsReturned(2, "arn:tg/a"),
+				{Type: aws.String("authenticate-oidc"), Order: aws.Int64(1), AuthenticateOIDCConfig: oidcConfig(nil, true)},
+			},
+			expectDelta: false,
+		},
+		{
+			name: "action count differs",
+			desired: []*svcapitypes.Action{
+				{Type: aws.String("forward"), TargetGroupARN: aws.String("arn:tg/a")},
+			},
+			observed: []*svcapitypes.Action{
+				{Type: aws.String("authenticate-oidc"), Order: aws.Int64(1), AuthenticateOIDCConfig: oidcConfig(nil, true)},
+				forwardAsReturned(2, "arn:tg/a"),
+			},
+			expectDelta: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			desired := &resource{ko: &svcapitypes.Rule{Spec: svcapitypes.RuleSpec{Actions: tc.desired}}}
+			observed := &resource{ko: &svcapitypes.Rule{Spec: svcapitypes.RuleSpec{Actions: tc.observed}}}
+
+			delta := newResourceDelta(desired, observed)
+			assert.Equal(t, tc.expectDelta, delta.DifferentAt("Spec.Actions"))
+			assert.Equal(t, tc.expectDelta, delta.DifferentAt("Spec"), "unexpected delta: %v", delta.Differences)
+		})
 	}
 }

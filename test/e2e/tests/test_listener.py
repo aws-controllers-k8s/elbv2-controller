@@ -102,6 +102,37 @@ class TestListener:
         assert listener is not None
         assert listener["Port"] == 9000
 
+    def test_attributes(self, elbv2_client, simple_listener):
+        (ref, cr) = simple_listener
+        listener_arn = cr["status"]["ackResourceMetadata"]["arn"]
+        xfo = "routing.http.response.x_frame_options.header_value"
+        xcto = "routing.http.response.x_content_type_options.header_value"
+
+        def live_attributes():
+            resp = elbv2_client.describe_listener_attributes(ListenerArn=listener_arn)
+            return {a["Key"]: a["Value"] for a in resp["Attributes"]}
+
+        # Set two response headers
+        k8s.patch_custom_resource(ref, {"spec": {"attributes": [
+            {"key": xfo, "value": "SAMEORIGIN"},
+            {"key": xcto, "value": "nosniff"},
+        ]}})
+        time.sleep(MODIFY_WAIT_AFTER_SECONDS)
+        assert k8s.wait_on_condition(ref, "ACK.ResourceSynced", "True", wait_periods=5)
+        attrs = live_attributes()
+        assert attrs[xfo] == "SAMEORIGIN"
+        assert attrs[xcto] == "nosniff"
+
+        # An empty value removes a header; an attribute left out stays as it is
+        k8s.patch_custom_resource(ref, {"spec": {"attributes": [
+            {"key": xfo, "value": ""},
+        ]}})
+        time.sleep(MODIFY_WAIT_AFTER_SECONDS)
+        assert k8s.wait_on_condition(ref, "ACK.ResourceSynced", "True", wait_periods=5)
+        attrs = live_attributes()
+        assert attrs[xfo] == ""
+        assert attrs[xcto] == "nosniff"
+
 
 # ---------------------------------------------------------------------------
 # services.k8s.aws/ignore-field-drift coverage

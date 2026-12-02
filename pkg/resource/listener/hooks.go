@@ -1,11 +1,16 @@
 package listener
 
 import (
+	"context"
+	"fmt"
 	"sort"
 
 	svcapitypes "github.com/aws-controllers-k8s/elbv2-controller/apis/v1alpha1"
 	ackcompare "github.com/aws-controllers-k8s/runtime/pkg/compare"
+	ackrtlog "github.com/aws-controllers-k8s/runtime/pkg/runtime/log"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	svcsdk "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
+	svcsdktypes "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"k8s.io/apimachinery/pkg/api/equality"
 )
 
@@ -24,6 +29,114 @@ func customPreCompare(
 	b *resource,
 ) {
 	customCompareDefaultActions(delta, a, b)
+	compareListenerAttributes(delta, a, b)
+}
+
+// compareListenerAttributes adds a delta entry when an attribute declared in
+// the desired spec is missing or has another value in the latest (AWS) state.
+// Attributes is compare.is_ignored in generator.yaml. Only declared attributes
+// are managed; omitted ones are left as they are on AWS, as for TargetGroup.
+func compareListenerAttributes(
+	delta *ackcompare.Delta,
+	a *resource,
+	b *resource,
+) {
+	if listenerAttributesHaveDrifted(a.ko.Spec.Attributes, b.ko.Spec.Attributes) {
+		delta.Add("Spec.Attributes", a.ko.Spec.Attributes, b.ko.Spec.Attributes)
+	}
+}
+
+// listenerAttributesHaveDrifted returns true if any attribute declared in
+// desired is missing from latest or has a different value there.
+func listenerAttributesHaveDrifted(desired, latest []*svcapitypes.ListenerAttribute) bool {
+	for _, d := range desired {
+		if d == nil || d.Key == nil {
+			continue
+		}
+		found := false
+		for _, l := range latest {
+			if l != nil && l.Key != nil && *l.Key == *d.Key {
+				found = aws.ToString(l.Value) == aws.ToString(d.Value)
+				break
+			}
+		}
+		if !found {
+			return true
+		}
+	}
+	return false
+}
+
+// getListenerAttributes returns the attributes of the listener from AWS.
+func (rm *resourceManager) getListenerAttributes(
+	ctx context.Context,
+	ko *svcapitypes.Listener,
+) (attributes []*svcapitypes.ListenerAttribute, err error) {
+	rlog := ackrtlog.FromContext(ctx)
+	exit := rlog.Trace("rm.getListenerAttributes")
+	defer func() { exit(err) }()
+
+	if ko.Status.ACKResourceMetadata == nil || ko.Status.ACKResourceMetadata.ARN == nil {
+		return nil, fmt.Errorf("listener ARN is not yet available")
+	}
+	var resp *svcsdk.DescribeListenerAttributesOutput
+	resp, err = rm.sdkapi.DescribeListenerAttributes(ctx, &svcsdk.DescribeListenerAttributesInput{
+		ListenerArn: (*string)(ko.Status.ACKResourceMetadata.ARN),
+	})
+	rm.metrics.RecordAPICall("READ_ONE", "DescribeListenerAttributes", err)
+	if err != nil {
+		return nil, err
+	}
+	attributes = []*svcapitypes.ListenerAttribute{}
+	for _, attr := range resp.Attributes {
+		attributes = append(attributes, &svcapitypes.ListenerAttribute{
+			Key:   attr.Key,
+			Value: attr.Value,
+		})
+	}
+	return attributes, nil
+}
+
+// updateListenerAttributes pushes the attributes declared in the desired spec.
+func (rm *resourceManager) updateListenerAttributes(
+	ctx context.Context,
+	desired *resource,
+	latest *resource,
+) error {
+	if latest.ko.Status.ACKResourceMetadata == nil || latest.ko.Status.ACKResourceMetadata.ARN == nil {
+		return fmt.Errorf("listener ARN is not yet available")
+	}
+	return rm.putListenerAttributes(ctx, (*string)(latest.ko.Status.ACKResourceMetadata.ARN), desired.ko.Spec.Attributes)
+}
+
+// putListenerAttributes calls ModifyListenerAttributes with the attributes
+// that have a key. An empty value is sent as is: some attributes (the
+// routing.http.response.* headers) are removed by setting them to "".
+func (rm *resourceManager) putListenerAttributes(
+	ctx context.Context,
+	arn *string,
+	attributes []*svcapitypes.ListenerAttribute,
+) (err error) {
+	rlog := ackrtlog.FromContext(ctx)
+	exit := rlog.Trace("rm.putListenerAttributes")
+	defer func() { exit(err) }()
+
+	input := &svcsdk.ModifyListenerAttributesInput{ListenerArn: arn}
+	for _, attr := range attributes {
+		if attr == nil || attr.Key == nil || *attr.Key == "" {
+			continue
+		}
+		input.Attributes = append(input.Attributes, svcsdktypes.ListenerAttribute{
+			Key:   attr.Key,
+			Value: aws.String(aws.ToString(attr.Value)),
+		})
+	}
+	if len(input.Attributes) == 0 {
+		return nil
+	}
+	_, err = rm.sdkapi.ModifyListenerAttributes(ctx, input)
+	rm.metrics.RecordAPICall("UPDATE", "ModifyListenerAttributes", err)
+	return err
 }
 
 // customCompareDefaultActions compares DefaultActions in the form

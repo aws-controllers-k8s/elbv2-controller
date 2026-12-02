@@ -160,6 +160,12 @@ resources:
           path: Status.ACKResourceMetadata.ARN
       DefaultActions.Type:
         go_tag: json:"type,omitempty"
+      Attributes:
+        from:
+          operation: ModifyListenerAttributes
+          path: Attributes
+        compare:
+          is_ignored: true
     exceptions:
       errors:
         404:
@@ -181,6 +187,12 @@ resources:
         code: customPreCompare(delta, a, b)
       sdk_read_many_post_build_request:
         template_path: hooks/listener/sdk_read_many_post_build_request.go.tpl
+      sdk_read_many_post_set_output:
+        template_path: hooks/listener/sdk_read_many_post_set_output.go.tpl
+      sdk_create_post_set_output:
+        template_path: hooks/listener/sdk_create_post_set_output.go.tpl
+      sdk_update_pre_build_request:
+        template_path: hooks/listener/sdk_update_pre_build_request.go.tpl
   TargetGroup:
     fields:
       Name:

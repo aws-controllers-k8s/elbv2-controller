@@ -41,6 +41,8 @@ type ListenerSpec struct {
 	// For more information, see ALPN policies (https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-listeners.html#alpn-policies)
 	// in the Network Load Balancers Guide.
 	AlpnPolicy []*string `json:"alpnPolicy,omitempty"`
+	// The listener attributes.
+	Attributes []*ListenerAttribute `json:"attributes,omitempty"`
 	// [HTTPS and TLS listeners] The default certificate for the listener. You must
 	// provide exactly one certificate. Set CertificateArn to the certificate ARN
 	// but do not set IsDefault.

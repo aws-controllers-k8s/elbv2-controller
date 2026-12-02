@@ -170,6 +170,12 @@ type HostHeaderRewriteConfig struct {
 	Rewrites []*RewriteConfig `json:"rewrites,omitempty"`
 }
 
+// Information about a listener attribute.
+type ListenerAttribute struct {
+	Key   *string `json:"key,omitempty"`
+	Value *string `json:"value,omitempty"`
+}
+
 // Information about a listener.
 type Listener_SDK struct {
 	AlpnPolicy      []*string      `json:"alpnPolicy,omitempty"`

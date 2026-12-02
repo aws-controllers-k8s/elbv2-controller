@@ -382,3 +382,49 @@ func TestNewResourceDelta_DefaultActions(t *testing.T) {
 		})
 	}
 }
+
+func attr(key, value string) *svcapitypes.ListenerAttribute {
+	return &svcapitypes.ListenerAttribute{Key: aws.String(key), Value: aws.String(value)}
+}
+
+// observedAttributes is the full list DescribeListenerAttributes returns; unset headers come back as "".
+func observedAttributes(hsts string) []*svcapitypes.ListenerAttribute {
+	return []*svcapitypes.ListenerAttribute{
+		attr("routing.http.response.server.enabled", "true"),
+		attr("routing.http.response.strict_transport_security.header_value", hsts),
+		attr("routing.http.response.x_frame_options.header_value", ""),
+	}
+}
+
+func TestNewResourceDelta_Attributes(t *testing.T) {
+	const hsts = "routing.http.response.strict_transport_security.header_value"
+	tests := []struct {
+		name        string
+		desired     []*svcapitypes.ListenerAttribute
+		observed    []*svcapitypes.ListenerAttribute
+		expectDelta bool
+	}{
+		{name: "none declared", desired: nil, observed: observedAttributes("max-age=1"), expectDelta: false},
+		{name: "declared and equal", desired: []*svcapitypes.ListenerAttribute{attr(hsts, "max-age=1")},
+			observed: observedAttributes("max-age=1"), expectDelta: false},
+		{name: "declared and different", desired: []*svcapitypes.ListenerAttribute{attr(hsts, "max-age=2")},
+			observed: observedAttributes("max-age=1"), expectDelta: true},
+		{name: "declared empty clears a set header", desired: []*svcapitypes.ListenerAttribute{attr(hsts, "")},
+			observed: observedAttributes("max-age=1"), expectDelta: true},
+		{name: "declared empty and already unset", desired: []*svcapitypes.ListenerAttribute{attr(hsts, "")},
+			observed: observedAttributes(""), expectDelta: false},
+		{name: "declared key the service does not report", desired: []*svcapitypes.ListenerAttribute{attr("routing.http.response.new.header_value", "x")},
+			observed: observedAttributes(""), expectDelta: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := &resource{ko: &svcapitypes.Listener{Spec: svcapitypes.ListenerSpec{Attributes: tt.desired}}}
+			b := &resource{ko: &svcapitypes.Listener{Spec: svcapitypes.ListenerSpec{Attributes: tt.observed}}}
+			delta := newResourceDelta(a, b)
+			assert.Equal(t, tt.expectDelta, delta.DifferentAt("Spec.Attributes"))
+			if !tt.expectDelta {
+				assert.False(t, delta.DifferentAt("Spec"), "no other field may differ")
+			}
+		})
+	}
+}

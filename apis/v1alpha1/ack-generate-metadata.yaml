@@ -1,13 +1,13 @@
 ack_generate_info:
-  build_date: "2026-11-23T12:39:44Z"
+  build_date: "2026-12-02T22:41:22Z"
   build_hash: 4eb048cb2336ffc350361a62ff191de1a89402e7
-  go_version: go1.27.2
+  go_version: go1.27.1
   version: v0.68.0
 api_directory_checksum: 2496cd8c60de8a8ad6c6b22b6abbf473cc158218
 api_version: v1alpha1
 aws_service_sdk_version: v1.51.0
 generator_config_info:
-  file_checksum: 828c2f52e9a374f03f41ee69a043bc4909372587
+  file_checksum: 262f00f0f4e03fbe75b3860a9695439b0aab9126
   original_file_name: generator.yaml
 last_modification:
   reason: API generation

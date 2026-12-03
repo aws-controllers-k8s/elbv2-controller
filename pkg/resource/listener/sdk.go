@@ -322,6 +322,12 @@ func (rm *resourceManager) sdkFind(
 	}
 
 	rm.setStatusDefaults(ko)
+	// Set listener attributes
+	ko.Spec.Attributes, err = rm.getListenerAttributes(ctx, ko)
+	if err != nil {
+		return nil, err
+	}
+
 	return &resource{ko}, nil
 }
 
@@ -463,6 +469,13 @@ func (rm *resourceManager) sdkCreate(
 			}
 		}
 	}()
+	// The listener exists now; set its attributes in the same pass. An error is wrapped as a post-create failure.
+	if len(ko.Spec.Attributes) > 0 {
+		if err = rm.putListenerAttributes(ctx, (*string)(ko.Status.ACKResourceMetadata.ARN), ko.Spec.Attributes); err != nil {
+			return nil, err
+		}
+	}
+
 	return &resource{ko}, nil
 }
 
@@ -715,6 +728,16 @@ func (rm *resourceManager) sdkUpdate(
 	defer func() {
 		exit(err)
 	}()
+	if delta.DifferentAt("Spec.Attributes") {
+		if err := rm.updateListenerAttributes(ctx, desired, latest); err != nil {
+			return nil, err
+		}
+	}
+
+	if !delta.DifferentExcept("Spec.Attributes") {
+		return desired, nil
+	}
+
 	input, err := rm.newUpdateRequestPayload(ctx, desired, delta)
 	if err != nil {
 		return nil, err

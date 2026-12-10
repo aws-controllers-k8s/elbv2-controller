@@ -169,6 +169,14 @@ spec:
                       type: string
                   type: object
                 type: array
+              targetManagementPolicy:
+                description: |-
+                  SkipTargetsIfUnset delegates target registration when targets is omitted.
+                  An explicit list is authoritative, including an empty list. By default
+                  an omitted list is reconciled as empty.
+                enum:
+                - SkipTargetsIfUnset
+                type: string
               targetType:
                 description: |-
                   The type of target that you must specify when registering targets with this
@@ -188,7 +196,8 @@ spec:
                      * alb - Register a single Application Load Balancer as a target.
                 type: string
               targets:
-                description: The targets.
+                description: The targets to register. An explicit empty list deregisters
+                  all targets.
                 items:
                   description: Information about a target.
                   properties:

@@ -14,14 +14,108 @@
 package target_group
 
 import (
+	"context"
+	"encoding/json"
+	"reflect"
 	"testing"
 
 	svcapitypes "github.com/aws-controllers-k8s/elbv2-controller/apis/v1alpha1"
 	ackcompare "github.com/aws-controllers-k8s/runtime/pkg/compare"
+	"k8s.io/apimachinery/pkg/runtime"
 )
 
 func ptr(s string) *string {
 	return &s
+}
+
+func TestTargetManagementPolicy(t *testing.T) {
+	live := []*svcapitypes.TargetDescription{{ID: ptr("10.0.0.10")}}
+	skip := ptr("SkipTargetsIfUnset")
+	for _, tc := range []struct {
+		name    string
+		policy  *string
+		targets []*svcapitypes.TargetDescription
+		drift   bool
+	}{
+		{"legacy omitted", nil, nil, true},
+		{"opted in omitted", skip, nil, false},
+		{"opted in empty", skip, []*svcapitypes.TargetDescription{}, true},
+		{"opted in same", skip, live, false},
+		{"opted in replacement", skip, []*svcapitypes.TargetDescription{{ID: ptr("10.0.0.11")}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := svcapitypes.TargetGroupSpec{TargetManagementPolicy: tc.policy, Targets: tc.targets}
+			wire, err := json.Marshal(spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stored svcapitypes.TargetGroupSpec
+			if err := json.Unmarshal(wire, &stored); err != nil {
+				t.Fatal(err)
+			}
+			if (stored.Targets == nil) != (tc.targets == nil) {
+				t.Fatalf("JSON round trip changed target presence: %s", wire)
+			}
+			obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, present := obj["targets"]; present != (tc.targets != nil) {
+				t.Fatalf("target presence changed in unstructured object: %v", obj)
+			}
+			desired := &resource{&svcapitypes.TargetGroup{Spec: stored}}
+			latest := desired.DeepCopy().(*resource)
+			latest.ko.Spec.Targets = live
+			delta := newResourceDelta(desired, latest)
+			if got := delta.DifferentAt("Spec.Targets"); got != tc.drift {
+				t.Fatalf("target drift = %t, want %t", got, tc.drift)
+			}
+		})
+	}
+}
+
+func TestDescribeTargetsPreservesOmission(t *testing.T) {
+	obj := &resource{&svcapitypes.TargetGroup{Spec: svcapitypes.TargetGroupSpec{
+		TargetManagementPolicy: ptr("SkipTargetsIfUnset"),
+	}}}
+	// A delegated read has no dependency on the target-health API or group ARN.
+	var rm resourceManager
+	if err := rm.describeTargets(context.Background(), obj); err != nil || obj.ko.Spec.Targets != nil {
+		t.Fatalf("delegated read returned targets %v, error %v", obj.ko.Spec.Targets, err)
+	}
+}
+
+func TestInlineRegistrationIdentity(t *testing.T) {
+	groupPort, otherPort := int64(8080), int64(8081)
+	ip, zoneA, zoneB := "10.0.0.1", "us-west-2a", "us-west-2b"
+	liveDefault := &svcapitypes.TargetDescription{ID: &ip, Port: &groupPort, AvailabilityZone: &zoneA}
+	liveOther := &svcapitypes.TargetDescription{ID: &ip, Port: &otherPort, AvailabilityZone: &zoneA}
+	inferred := &svcapitypes.TargetDescription{ID: &ip}
+	explicitZone := &svcapitypes.TargetDescription{ID: &ip, Port: &groupPort, AvailabilityZone: &zoneB}
+	skip := ptr("SkipTargetsIfUnset")
+	type targets = []*svcapitypes.TargetDescription
+	for _, tc := range []struct {
+		name                  string
+		live, want, add, drop targets
+	}{
+		{"default port and inferred zone", targets{liveDefault}, targets{inferred}, nil, nil},
+		{"drop only the extra port", targets{liveDefault, liveOther}, targets{inferred}, nil, targets{liveOther}},
+		{"replace port on the same IP", targets{liveOther}, targets{inferred}, targets{inferred}, targets{liveOther}},
+		{"explicit zone participates in identity", targets{liveDefault}, targets{explicitZone}, targets{explicitZone}, targets{liveDefault}},
+		{"same IP on two ports", targets{liveDefault, liveOther}, targets{liveOther, inferred}, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			live := &svcapitypes.TargetGroupSpec{Targets: tc.live, Port: &groupPort}
+			want := &svcapitypes.TargetGroupSpec{Targets: tc.want, TargetManagementPolicy: skip}
+			add, drop := getTargetsDifference(live, want)
+			if !reflect.DeepEqual(add, tc.add) || !reflect.DeepEqual(drop, tc.drop) {
+				t.Fatalf("unexpected changes: added %v, removed %v", add, drop)
+			}
+			if inferred.Port != nil || inferred.AvailabilityZone != nil {
+				t.Fatal("comparison wrote resolved values back into the user spec")
+			}
+		})
+	}
 }
 
 func TestContainsExactTargetGroupAttribute(t *testing.T) {

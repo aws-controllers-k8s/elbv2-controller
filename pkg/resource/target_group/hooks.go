@@ -166,21 +166,26 @@ func (rm *resourceManager) updateTargetGroupAttributes(
 	return nil
 }
 
+func skipsUnsetTargets(spec *svcapitypes.TargetGroupSpec) bool {
+	return aws.ToString(spec.TargetManagementPolicy) == "SkipTargetsIfUnset"
+}
+
 func compareTargetDescription(
 	delta *ackcompare.Delta,
 	desired *resource,
 	latest *resource,
 ) {
-	if len(desired.ko.Spec.Targets) != len(latest.ko.Spec.Targets) {
-		delta.Add("Spec.Targets", desired.ko.Spec.Targets, latest.ko.Spec.Targets)
-	} else if len(desired.ko.Spec.Targets) > 0 {
-		added, removed := getTargetsDifference(latest.ko.Spec.Targets, desired.ko.Spec.Targets)
-
-		if len(added) > 0 || len(removed) > 0 {
-			delta.Add("Spec.Targets", added, removed)
-		}
+	want, live := &desired.ko.Spec, &latest.ko.Spec
+	if skipsUnsetTargets(want) && want.Targets == nil {
 		return
-
+	}
+	if !skipsUnsetTargets(want) && len(want.Targets) != len(live.Targets) {
+		delta.Add("Spec.Targets", want.Targets, live.Targets)
+		return
+	}
+	added, removed := getTargetsDifference(live, want)
+	if len(added) > 0 || len(removed) > 0 {
+		delta.Add("Spec.Targets", added, removed)
 	}
 }
 
@@ -207,6 +212,53 @@ func areDifferentTarget(latest, desired *svcapitypes.TargetDescription) bool {
 }
 
 func getTargetsDifference(
+	latest, desired *svcapitypes.TargetGroupSpec,
+) (added, removed []*svcapitypes.TargetDescription) {
+	if !skipsUnsetTargets(desired) {
+		return legacyTargetsDifference(latest.Targets, desired.Targets)
+	}
+
+	// A target can be registered on several ports. ELB reports the resolved
+	// port and zone even when the user allowed the service to infer them.
+	type registration struct {
+		id   string
+		port int64
+		zone string
+	}
+	keyFor := func(t *svcapitypes.TargetDescription) registration {
+		port := t.Port
+		if port == nil {
+			port = latest.Port
+		}
+		return registration{aws.ToString(t.ID), aws.ToInt64(port), aws.ToString(t.AvailabilityZone)}
+	}
+
+	matched := make(map[registration]bool, len(desired.Targets))
+	for _, t := range desired.Targets {
+		matched[keyFor(t)] = false
+	}
+	for _, t := range latest.Targets {
+		key := keyFor(t)
+		if _, exact := matched[key]; !exact {
+			key.zone = "" // The desired registration may use the inferred zone.
+		}
+		if seen, wanted := matched[key]; wanted && !seen {
+			matched[key] = true
+		} else {
+			removed = append(removed, t)
+		}
+	}
+	for _, t := range desired.Targets {
+		key := keyFor(t)
+		if !matched[key] {
+			added = append(added, t)
+			matched[key] = true
+		}
+	}
+	return added, removed
+}
+
+func legacyTargetsDifference(
 	latest []*svcapitypes.TargetDescription,
 	desired []*svcapitypes.TargetDescription,
 ) (added []*svcapitypes.TargetDescription, removed []*svcapitypes.TargetDescription) {
@@ -293,6 +345,11 @@ func (rm *resourceManager) describeTargets(
 	ctx context.Context,
 	res *resource,
 ) (err error) {
+	// The observed object can be written back to Kubernetes. Keep an omitted
+	// list absent so that an unrelated update cannot claim external targets.
+	if res.ko.Spec.Targets == nil && skipsUnsetTargets(&res.ko.Spec) {
+		return nil
+	}
 	rlog := ackrtlog.FromContext(ctx)
 	exit := rlog.Trace("rm.describeTargets")
 	defer func() { exit(err) }()
@@ -306,6 +363,9 @@ func (rm *resourceManager) describeTargets(
 		return err
 	}
 
+	if len(resp.TargetHealthDescriptions) == 0 && res.ko.Spec.Targets == nil {
+		return nil
+	}
 	targetHealthPtrs := make([]*svcsdktypes.TargetHealthDescription, len(resp.TargetHealthDescriptions))
 	for i := range resp.TargetHealthDescriptions {
 		targetHealthPtrs[i] = &resp.TargetHealthDescriptions[i]

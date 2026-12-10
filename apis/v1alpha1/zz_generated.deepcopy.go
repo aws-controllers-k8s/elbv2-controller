@@ -2189,6 +2189,11 @@ func (in *TargetGroupSpec) DeepCopyInto(out *TargetGroupSpec) {
 			}
 		}
 	}
+	if in.TargetManagementPolicy != nil {
+		in, out := &in.TargetManagementPolicy, &out.TargetManagementPolicy
+		*out = new(string)
+		**out = **in
+	}
 	if in.TargetType != nil {
 		in, out := &in.TargetType, &out.TargetType
 		*out = new(string)

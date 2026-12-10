@@ -101,6 +101,11 @@ type TargetGroupSpec struct {
 	ProtocolVersion *string `json:"protocolVersion,omitempty"`
 	// The tags to assign to the target group.
 	Tags []*Tag `json:"tags,omitempty"`
+	// SkipTargetsIfUnset delegates target registration when targets is omitted.
+	// An explicit list is authoritative, including an empty list. By default
+	// an omitted list is reconciled as empty.
+	// +kubebuilder:validation:Enum=SkipTargetsIfUnset
+	TargetManagementPolicy *string `json:"targetManagementPolicy,omitempty"`
 	// The type of target that you must specify when registering targets with this
 	// target group. You can't specify targets for a target group using more than
 	// one target type.
@@ -117,8 +122,9 @@ type TargetGroupSpec struct {
 	//
 	//    * alb - Register a single Application Load Balancer as a target.
 	TargetType *string `json:"targetType,omitempty"`
-	// The targets.
-	Targets []*TargetDescription `json:"targets,omitempty"`
+	// The targets to register. An explicit empty list deregisters all targets.
+	// +optional
+	Targets []*TargetDescription `json:"targets,omitzero"`
 	// The number of consecutive health check failures required before considering
 	// a target unhealthy. The range is 2-10. If the target group protocol is TCP,
 	// TCP_UDP, UDP, TLS, HTTP or HTTPS, the default is 2. For target groups with

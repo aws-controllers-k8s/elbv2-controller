@@ -528,7 +528,7 @@ func (rm *resourceManager) sdkUpdate(
 		exit(err)
 	}()
 	if delta.DifferentAt("Spec.Targets") {
-		added, removed := getTargetsDifference(latest.ko.Spec.Targets, desired.ko.Spec.Targets)
+		added, removed := getTargetsDifference(&latest.ko.Spec, &desired.ko.Spec)
 		if latest.ko.Status.ACKResourceMetadata == nil || latest.ko.Status.ACKResourceMetadata.ARN == nil {
 			return nil, fmt.Errorf("target group ARN is not yet available")
 		}

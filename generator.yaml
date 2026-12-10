@@ -202,7 +202,12 @@ resources:
           resource: VPC
           path: Status.VPCID
           service_name: ec2
+      TargetManagementPolicy:
+        type: "*string"
+        compare:
+          is_ignored: true
       Targets:
+        go_tag: json:"targets,omitzero"
         from:
           operation: RegisterTargets
           path: Targets

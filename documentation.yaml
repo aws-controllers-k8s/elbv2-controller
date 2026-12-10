@@ -1,0 +1,13 @@
+resources:
+  TargetGroup:
+    fields:
+      TargetManagementPolicy:
+        override: |
+          SkipTargetsIfUnset delegates target registration when targets is omitted.
+          An explicit list is authoritative, including an empty list. By default
+          an omitted list is reconciled as empty.
+          +kubebuilder:validation:Enum=SkipTargetsIfUnset
+      Targets:
+        override: |
+          The targets to register. An explicit empty list deregisters all targets.
+          +optional

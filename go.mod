@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/aws-controllers-k8s/ec2-controller v1.22.0
-	github.com/aws-controllers-k8s/runtime v0.68.0
+	github.com/aws-controllers-k8s/runtime v0.69.0
 	github.com/aws/aws-sdk-go-v2 v1.41.5
 	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.51.0
 	github.com/aws/smithy-go v1.24.2

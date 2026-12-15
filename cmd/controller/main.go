@@ -47,6 +47,7 @@ import (
 	_ "github.com/aws-controllers-k8s/elbv2-controller/pkg/resource/load_balancer"
 	_ "github.com/aws-controllers-k8s/elbv2-controller/pkg/resource/rule"
 	_ "github.com/aws-controllers-k8s/elbv2-controller/pkg/resource/target_group"
+	_ "github.com/aws-controllers-k8s/elbv2-controller/pkg/resource/target_group_attachment"
 
 	"github.com/aws-controllers-k8s/elbv2-controller/pkg/version"
 )

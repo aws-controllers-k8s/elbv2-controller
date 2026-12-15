@@ -1,0 +1,23 @@
+resources:
+  TargetGroup:
+    fields:
+      Targets:
+        append: |
+          To manage individual registrations with TargetGroupAttachment or an external
+          controller, enable IgnoreFieldDrift, omit this list and annotate the group
+          with services.k8s.aws/ignore-field-drift: spec.targets. Removing the
+          annotation or disabling the gate resumes reconciliation of the entire list.
+          If the list is omitted, ACK can deregister every target in the group.
+  TargetGroupAttachment:
+    fields:
+      Target:
+        override: |
+          The single target to register. Specify its ID and, when applicable, its
+          port and Availability Zone. For targets that use a port, omitting it
+          selects the target group port.
+          Create a separate attachment to change the registration.
+      Registration:
+        override: |
+          The resolved target group ARN and target selector for this attachment.
+          ACK uses this identity to deregister the target even if the referenced
+          TargetGroup Kubernetes object has been removed.

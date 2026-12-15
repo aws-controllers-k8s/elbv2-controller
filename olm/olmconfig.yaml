@@ -34,6 +34,8 @@ samples:
   spec: '{}'
 - kind: TargetGroup
   spec: '{}'
+- kind: TargetGroupAttachment
+  spec: '{"targetGroupRef":{"from":{"name":"checkout"}},"target":{"id":"10.0.1.25"}}'
 maintainers:
 - name: "elb maintainer team"
   email: "ack-maintainers@amazon.com"

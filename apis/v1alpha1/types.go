@@ -425,6 +425,14 @@ type TargetGroupAttribute struct {
 	Value *string `json:"value,omitempty"`
 }
 
+// Custom ACK type for TargetGroupRegistration
+type TargetGroupRegistration struct {
+	AvailabilityZone *string `json:"availabilityZone,omitempty"`
+	ID               *string `json:"id,omitempty"`
+	Port             *int64  `json:"port,omitempty"`
+	TargetGroupARN   *string `json:"targetGroupARN,omitempty"`
+}
+
 // Information about the target group stickiness for a rule.
 type TargetGroupStickinessConfig struct {
 	DurationSeconds *int64 `json:"durationSeconds,omitempty"`

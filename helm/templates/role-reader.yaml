@@ -20,6 +20,7 @@ rules:
   - loadbalancers
   - rules
   - targetgroups
+  - targetgroupattachments
   verbs:
   - get
   - list

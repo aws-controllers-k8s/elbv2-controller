@@ -13,6 +13,7 @@ rules:
   - loadbalancers
   - rules
   - targetgroups
+  - targetgroupattachments
   verbs:
   - create
   - delete
@@ -28,6 +29,7 @@ rules:
   - loadbalancers
   - rules
   - targetgroups
+  - targetgroupattachments
   verbs:
   - get
   - patch

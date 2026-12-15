@@ -154,6 +154,7 @@ reconcile:
     - LoadBalancer
     - Rule
     - TargetGroup
+    - TargetGroupAttachment
 
 serviceAccount:
   # Specifies whether a service account should be created

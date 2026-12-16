@@ -427,6 +427,7 @@ type TargetGroupAttribute struct {
 
 // Custom ACK type for TargetGroupRegistration
 type TargetGroupRegistration struct {
+	AttachmentUID    *string `json:"attachmentUID,omitempty"`
 	AvailabilityZone *string `json:"availabilityZone,omitempty"`
 	ID               *string `json:"id,omitempty"`
 	Port             *int64  `json:"port,omitempty"`

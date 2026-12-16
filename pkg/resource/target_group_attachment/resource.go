@@ -97,6 +97,16 @@ func (r *resource) SetIdentifiers(identifier *ackv1alpha1.AWSIdentifiers) error 
 
 // PopulateResourceFromAnnotation populates the fields passed from adoption annotation
 func (r *resource) PopulateResourceFromAnnotation(fields map[string]string) error {
+	arn := r.ko.Spec.TargetGroupARN
+	if annotated, ok := fields["targetGroupARN"]; ok && arn != nil && annotated != *arn {
+		return fmt.Errorf("adoption targetGroupARN %q differs from target group %q selected by the spec", annotated, *arn)
+	}
+	if r.ko.Spec.TargetGroupRef != nil {
+		// Keep the resolver's ARN. If resolution failed, ReadOne will retry
+		// instead of adopting a registration from the annotation.
+		return nil
+	}
+
 	primaryKey, ok := fields["targetGroupARN"]
 	if !ok {
 		return ackerrors.NewTerminalError(fmt.Errorf("required field missing: targetGroupARN"))

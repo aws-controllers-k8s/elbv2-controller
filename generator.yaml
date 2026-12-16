@@ -270,17 +270,22 @@ resources:
       Registration:
         type: TargetGroupRegistration
         is_read_only: true
+      DeregistrationRequested:
+        type: bool
+        is_read_only: true
     tags:
       ignore: true
-    exceptions:
-      errors:
-        404:
-          code: TargetGroupNotFound
     find_operation:
       custom_method_name: findRegistration
     hooks:
+      references_pre_resolve:
+        template_path: hooks/target_group_attachment/references_pre_resolve.go.tpl
+      pre_populate_resource_from_annotation:
+        template_path: hooks/target_group_attachment/pre_populate_resource_from_annotation.go.tpl
       sdk_create_post_build_request:
         template_path: hooks/target_group_attachment/sdk_create_post_build_request.go.tpl
+      sdk_create_post_request:
+        template_path: hooks/target_group_attachment/sdk_create_post_request.go.tpl
       sdk_delete_post_build_request:
         template_path: hooks/target_group_attachment/sdk_delete_post_build_request.go.tpl
       sdk_delete_post_request:
@@ -345,6 +350,7 @@ resources:
         template_path: hooks/rule/sdk_update_post_build_request.go.tpl
 custom_shapes:
   TargetGroupRegistration:
+    AttachmentUID: string
     TargetGroupARN: string
     ID: string
     Port: integer

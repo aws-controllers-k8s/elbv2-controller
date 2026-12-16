@@ -2,9 +2,9 @@
     if err != nil {
         return nil, err
     }
-    // Persist the identity before the first AWS write. A retry or deletion can
-    // then find this registration even if the referenced TargetGroup is gone.
-    if desired.ko.Status.Registration == nil {
+    // Persist the exact write identity first. An earlier unowned observation
+    // may have recorded a different group for the same named reference.
+    if !reflect.DeepEqual(desired.ko.Status.Registration, registration) {
         ko := desired.ko.DeepCopy()
         ko.Status.Registration = registration.DeepCopy()
         return &resource{ko}, ackrequeue.Needed(fmt.Errorf("recording registration identity"))

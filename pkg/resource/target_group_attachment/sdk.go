@@ -80,9 +80,9 @@ func (rm *resourceManager) sdkCreate(
 	if err != nil {
 		return nil, err
 	}
-	// Persist the identity before the first AWS write. A retry or deletion can
-	// then find this registration even if the referenced TargetGroup is gone.
-	if desired.ko.Status.Registration == nil {
+	// Persist the exact write identity first. An earlier unowned observation
+	// may have recorded a different group for the same named reference.
+	if !reflect.DeepEqual(desired.ko.Status.Registration, registration) {
 		ko := desired.ko.DeepCopy()
 		ko.Status.Registration = registration.DeepCopy()
 		return &resource{ko}, ackrequeue.Needed(fmt.Errorf("recording registration identity"))
@@ -92,6 +92,15 @@ func (rm *resourceManager) sdkCreate(
 	var resp *svcsdk.RegisterTargetsOutput
 	_ = resp
 	resp, err = rm.sdkapi.RegisterTargets(ctx, input)
+	if _, serviceError := ackerr.AWSError(err); serviceError {
+		rm.metrics.RecordAPICall("CREATE", "RegisterTargets", err)
+		// An earlier SDK attempt may have registered the target even when its
+		// final attempt was rejected. Returning the raw APIError would drop
+		// the finalizer. A plain error preserves the diagnostic and lets the
+		// workqueue rate-limit retries, each starting with a fresh read.
+		return desired, fmt.Errorf("checking registration after RegisterTargets failed: %v", err)
+	}
+
 	rm.metrics.RecordAPICall("CREATE", "RegisterTargets", err)
 	if err != nil {
 		return nil, err
@@ -169,12 +178,18 @@ func (rm *resourceManager) sdkDelete(
 	resp, err = rm.sdkapi.DeregisterTargets(ctx, input)
 	rm.metrics.RecordAPICall("DELETE", "DeregisterTargets", err)
 	if err == nil {
-		// Keep the finalizer until ELB has finished draining this registration.
-		return r, waitForDeregistration()
+		ko := r.ko.DeepCopy()
+		ko.Status.DeregistrationRequested = aws.Bool(true)
+		return &resource{ko}, waitForDeregistration()
 	}
 	var groupGone *svcsdktypes.TargetGroupNotFoundException
 	if errors.As(err, &groupGone) {
 		return nil, nil
+	}
+	var invalidTarget *svcsdktypes.InvalidTargetException
+	if errors.As(err, &invalidTarget) {
+		// Confirm absence on the next DescribeTargetHealth before finalizing.
+		return r, waitForDeregistration()
 	}
 
 	return nil, err

@@ -25,8 +25,14 @@ type TargetGroupAttachmentSpec struct {
 
 	// The single target to register. Specify its ID and, when applicable, its
 	// port and Availability Zone. For targets that use a port, omitting it
-	// selects the target group port.
+	// selects the target group port. Give this effective registration a single
+	// owner. Another attachment or an ECS task using the same registration
+	// loses it when this attachment is deleted.
+	// For a writable ACK TargetGroup, enable IgnoreFieldDrift, omit its targets
+	// and annotate it with services.k8s.aws/ignore-field-drift: spec.targets.
 	// Create a separate attachment to change the registration.
+	// +kubebuilder:validation:XValidation:rule="has(self.id) && self.id != ''",message="A nonempty target ID is required"
+	// +kubebuilder:validation:XValidation:rule="!has(self.port) || (self.port >= 1 && self.port <= 65535)",message="The target port must be between 1 and 65535"
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Value is immutable once set"
 	// +kubebuilder:validation:Required
 	Target *TargetDescription `json:"target"`
@@ -49,9 +55,15 @@ type TargetGroupAttachmentStatus struct {
 	// resource
 	// +kubebuilder:validation:Optional
 	Conditions []*ackv1alpha1.Condition `json:"conditions"`
-	// The resolved target group ARN and target selector for this attachment.
-	// ACK uses this identity to deregister the target even if the referenced
-	// TargetGroup Kubernetes object has been removed.
+	// ELB has accepted a request to deregister the bound target. ACK polls
+	// target health while the registration drains.
+	// +kubebuilder:validation:Optional
+	DeregistrationRequested *bool `json:"deregistrationRequested,omitempty"`
+	// The Kubernetes UID of this attachment, resolved target group ARN
+	// and target selector. A read-only
+	// attachment can report an observed registration. For a managed
+	// attachment, ACK saves the identity before registering or adopting
+	// the target and uses it for deletion even if the parent is gone.
 	// +kubebuilder:validation:Optional
 	Registration *TargetGroupRegistration `json:"registration,omitempty"`
 }

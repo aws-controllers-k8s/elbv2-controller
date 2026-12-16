@@ -188,7 +188,14 @@ spec:
                      * alb - Register a single Application Load Balancer as a target.
                 type: string
               targets:
-                description: The targets.
+                description: |-
+                  The targets.
+
+                  To manage individual registrations with TargetGroupAttachment or an external
+                  controller, enable IgnoreFieldDrift, omit this list and annotate the group
+                  with services.k8s.aws/ignore-field-drift: spec.targets. Removing the
+                  annotation or disabling the gate resumes reconciliation of the entire list.
+                  If the list is omitted, ACK can deregister every target in the group.
                 items:
                   description: Information about a target.
                   properties:

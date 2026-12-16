@@ -87,6 +87,7 @@ rules:
   - listeners
   - loadbalancers
   - rules
+  - targetgroupattachments
   - targetgroups
   verbs:
   - create
@@ -111,6 +112,7 @@ rules:
   - elbv2.services.k8s.aws
   resources:
   - rules/status
+  - targetgroupattachments/status
   verbs:
   - get
   - patch

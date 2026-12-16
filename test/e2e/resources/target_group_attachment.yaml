@@ -1,0 +1,10 @@
+apiVersion: elbv2.services.k8s.aws/v1alpha1
+kind: TargetGroupAttachment
+metadata:
+  name: $ATTACHMENT_NAME
+spec:
+  targetGroupRef:
+    from:
+      name: $TARGET_GROUP_NAME
+  target:
+    id: $TARGET_IP

@@ -118,6 +118,12 @@ type TargetGroupSpec struct {
 	//    * alb - Register a single Application Load Balancer as a target.
 	TargetType *string `json:"targetType,omitempty"`
 	// The targets.
+	//
+	// To manage individual registrations with TargetGroupAttachment or an external
+	// controller, enable IgnoreFieldDrift, omit this list and annotate the group
+	// with services.k8s.aws/ignore-field-drift: spec.targets. Removing the
+	// annotation or disabling the gate resumes reconciliation of the entire list.
+	// If the list is omitted, ACK can deregister every target in the group.
 	Targets []*TargetDescription `json:"targets,omitempty"`
 	// The number of consecutive health check failures required before considering
 	// a target unhealthy. The range is 2-10. If the target group protocol is TCP,

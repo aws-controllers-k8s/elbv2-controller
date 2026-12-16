@@ -16,6 +16,10 @@ ignore:
   # New in the v1.51.0 model; not supported by this controller yet.
   - CreateLoadBalancerInput.IpamPools
   - LoadBalancer.IpamPools
+  # RegisterTargets is a bulk API. Each TargetGroupAttachment owns one target.
+  - RegisterTargetsInput.Targets
+  # The read hook interprets the SDK's health response without copying it into the CR.
+  - DescribeTargetHealthOutput.TargetHealthDescriptions
 sdk_names:
   model_name: elastic-load-balancing-v2
   package_name: elasticloadbalancingv2
@@ -61,6 +65,15 @@ operations:
     - Update
     resource_name: TargetGroup
     output_wrapper_field_path: TargetGroups
+  RegisterTargets:
+    operation_type: Create
+    resource_name: TargetGroupAttachment
+  DescribeTargetHealth:
+    operation_type: ReadOne
+    resource_name: TargetGroupAttachment
+  DeregisterTargets:
+    operation_type: Delete
+    resource_name: TargetGroupAttachment
   DescribeRules:
     operation_type:
     - ReadMany
@@ -204,7 +217,7 @@ resources:
           service_name: ec2
       Targets:
         from:
-          operation: RegisterTargets
+          operation: DescribeTargetHealth
           path: Targets
         compare:
           is_ignored: true
@@ -239,6 +252,44 @@ resources:
         CreateTargetGroup:
           output_fields:
             TargetGroupName: Name
+  TargetGroupAttachment:
+    # A registration has no standalone ARN for legacy AdoptedResource lookups.
+    is_adoptable: false
+    fields:
+      TargetGroupARN:
+        # ReadOne also requires the single target in the spec.
+        is_primary_key: true
+        is_immutable: true
+        references:
+          resource: TargetGroup
+          path: Status.ACKResourceMetadata.ARN
+      Target:
+        type: TargetDescription
+        is_required: true
+        is_immutable: true
+      Registration:
+        type: TargetGroupRegistration
+        is_read_only: true
+      DeregistrationRequested:
+        type: bool
+        is_read_only: true
+    tags:
+      ignore: true
+    find_operation:
+      custom_method_name: findRegistration
+    hooks:
+      references_pre_resolve:
+        template_path: hooks/target_group_attachment/references_pre_resolve.go.tpl
+      pre_populate_resource_from_annotation:
+        template_path: hooks/target_group_attachment/pre_populate_resource_from_annotation.go.tpl
+      sdk_create_post_build_request:
+        template_path: hooks/target_group_attachment/sdk_create_post_build_request.go.tpl
+      sdk_create_post_request:
+        template_path: hooks/target_group_attachment/sdk_create_post_request.go.tpl
+      sdk_delete_post_build_request:
+        template_path: hooks/target_group_attachment/sdk_delete_post_build_request.go.tpl
+      sdk_delete_post_request:
+        template_path: hooks/target_group_attachment/sdk_delete_post_request.go.tpl
   Rule:
     is_arn_primary_key: true
     fields:
@@ -297,3 +348,10 @@ resources:
         template_path: hooks/rule/sdk_update_pre_build_request.go.tpl
       sdk_update_post_build_request:
         template_path: hooks/rule/sdk_update_post_build_request.go.tpl
+custom_shapes:
+  TargetGroupRegistration:
+    AttachmentUID: string
+    TargetGroupARN: string
+    ID: string
+    Port: integer
+    AvailabilityZone: string

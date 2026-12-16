@@ -15,6 +15,7 @@ import boto3
 import pytest
 
 from acktest import k8s
+from e2e.ignore_field_drift import ignore_field_drift_enabled
 
 def pytest_addoption(parser):
     parser.addoption("--runslow", action="store_true", default=False, help="run slow tests")
